@@ -288,7 +288,7 @@ function settingsPanel(){
   const xb = h('button',{class:'xbtn',type:'button','aria-label':'Close settings'},'×'); xb.addEventListener('click', requestCloseSettings);
   head.append(h('h3',{style:'margin:0;font-size:19px;font-family:Georgia,serif'},'Settings'), xb);
   box.append(head);
-  if(!storeOK) box.append(h('p',{style:'color:var(--warn)'},'This browser is not saving your progress. Use the backup box below to keep a copy.'));
+  if(!storeOK) box.append(h('p',{style:'color:var(--warn)'},'This browser is not saving your progress. Use Save backup file below to keep a copy.'));
   box.append(h('label',{for:'opn'},'Open readings with'));
   const osel = h('select',{id:'opn'}); [['web','BibleGateway website'],['youversion','YouVersion (Bible App)'],['logos','Logos'],['literalword','Literal Word']].forEach(v => { const o = h('option',{value:v[0]},v[1]); if((S.opener||'web')===v[0]) o.selected = true; osel.append(o); });
   osel.addEventListener('change',()=>{ S.opener = osel.value; save(); refreshOpenLinks(); flashSaved(); });
@@ -305,13 +305,16 @@ function settingsPanel(){
   sb.append(saveBtn, savedMsg); box.append(sb);
 
   box.append(h('label',{},'Backup'));
-  const ta = h('textarea',{id:'bk','aria-label':'Backup text',spellcheck:'false'});
-  box.append(ta);
-  const msg = h('p',{id:'bkmsg'},'Copy the backup text somewhere safe. To restore, paste it here and tap Load backup.');
   const bb = h('div',{class:'btns'});
-  const ex = h('button',{class:'btn'},'Show backup text'); ex.addEventListener('click',()=>{ ta.value = JSON.stringify(S); ta.focus(); ta.select(); try{ navigator.clipboard.writeText(ta.value).then(()=>{ msg.textContent='Backup text shown and copied.'; },()=>{ msg.textContent='Backup text shown. Select it and copy.'; }); }catch(e){ msg.textContent='Backup text shown. Select it and copy.'; } });
-  const im = h('button',{class:'btn'},'Load backup'); im.addEventListener('click',()=>{ try{ const x = JSON.parse(ta.value); if(!x || !x.startDate || typeof x.done!=='object' || typeof x.startDay!=='number') throw 0; S = x; save(); view = null; showSettings = false; render(); }catch(e){ msg.textContent = 'That backup text could not be read. Paste the whole thing and try again.'; } });
-  bb.append(ex,im); box.append(bb, msg);
+  const ex = h('button',{class:'btn',id:'savebk',type:'button'},'Save backup file'); ex.addEventListener('click', saveBackupFile);
+  const im = h('button',{class:'btn',id:'restorebk',type:'button'},'Restore from file');
+  const fi = h('input',{type:'file',id:'bkfile',accept:'.json,application/json',style:'display:none','aria-hidden':'true',tabindex:'-1'});
+  im.addEventListener('click',()=>{ fi.value=''; fi.click(); });
+  fi.addEventListener('change',()=>{ const f = fi.files && fi.files[0]; if(f) restoreBackupFile(f); });
+  bb.append(ex, im, fi); box.append(bb);
+  box.append(h('p',{id:'bknote'},'Your progress saves automatically on this phone. Save a backup file now and then in case your phone is reset.'));
+  const msg = h('p',{id:'bkmsg',role:'status','aria-live':'polite'}); if(bkMsg){ msg.textContent = bkMsg.text; msg.style.color = bkMsg.warn ? 'var(--warn)' : 'var(--acc)'; msg.style.fontWeight = '600'; }
+  box.append(msg);
 
   box.append(h('label',{},'Restart the plan (this clears your progress)'));
   const rb = h('div',{class:'btns'});
@@ -320,6 +323,49 @@ function settingsPanel(){
   return wrap;
 }
 
+let bkMsg = null;
+function showBkMsg(text, warn){ bkMsg = {text, warn}; const el = document.getElementById('bkmsg'); if(el){ el.textContent = text; el.style.color = warn ? 'var(--warn)' : 'var(--acc)'; el.style.fontWeight = '600'; } }
+function backupFileName(){ return 'bible-reading-backup-'+todayStr()+'.json'; }
+function downloadBackup(blob, name){ const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; a.style.display='none'; document.body.append(a); a.click(); setTimeout(()=>{ a.remove(); URL.revokeObjectURL(url); }, 1500); }
+async function saveBackupFile(){
+  const text = JSON.stringify(S), name = backupFileName();
+  let file = null;
+  try{ file = new File([text], name, {type:'application/json'}); }catch(e){}
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  if(isAndroid && file && navigator.share && navigator.canShare){
+    let can = false; try{ can = navigator.canShare({files:[file]}); }catch(e){}
+    if(can){
+      try{ await navigator.share({files:[file], title:name}); showBkMsg('Backup saved'); return; }
+      catch(e){ if(e && e.name === 'AbortError'){ showBkMsg('Backup not saved. You closed the share menu.'); return; } }
+    }
+  }
+  try{ downloadBackup(new Blob([text], {type:'application/json'}), name); showBkMsg('Backup saved'); }
+  catch(e){ showBkMsg('Could not save a backup file on this device.', true); }
+}
+function parseBackup(text){
+  let x; try{ x = JSON.parse(text); }catch(e){ return null; }
+  if(!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  if(typeof x.startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x.startDate)) return null;
+  if(typeof x.startDay !== 'number' || !Number.isInteger(x.startDay) || x.startDay < 0 || x.startDay >= 365) return null;
+  const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+  if(!isObj(x.done)) return null;
+  if('prov' in x && !isObj(x.prov)) return null;
+  if('version' in x && typeof x.version !== 'string') return null;
+  if('opener' in x && typeof x.opener !== 'string') return null;
+  return x;
+}
+function restoreBackupFile(f){
+  const done = (text) => {
+    const x = parseBackup(text);
+    if(!x){ showBkMsg('That file is not a Bible Reading backup. Your progress was not changed.', true); return; }
+    if(!confirm('Replace your current progress with this backup?')){ showBkMsg('Restore cancelled. Your progress was not changed.'); return; }
+    S = x; if(!S.version) S.version = 'ESV'; save(); view = null;
+    showBkMsg('Backup restored'); render();
+  };
+  const fail = () => showBkMsg('That file could not be read. Your progress was not changed.', true);
+  if(f.text){ f.text().then(done, fail); }
+  else { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = fail; r.readAsText(f); }
+}
 S = load();
 if(S && !S.version) S.version = 'ESV';
 if(!S){ try{ localStorage.setItem('mcheyne-probe','1'); localStorage.removeItem('mcheyne-probe'); }catch(e){ storeOK = false; } }
@@ -328,6 +374,7 @@ window.addEventListener('pagehide',()=>{ if(S) save(); });
 document.addEventListener('visibilitychange',()=>{ if(document.hidden && S) save(); });
 render();
 if('serviceWorker' in navigator){ window.addEventListener('load',()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); }); }
+try{ if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(()=>{}); } }catch(e){}
 </script>
 </body>
 </html>
