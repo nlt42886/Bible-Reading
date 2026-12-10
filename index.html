@@ -106,10 +106,12 @@ function totalRead(){ return Object.values(S.done).filter(v => v===1).length; }
 function missed(){ const t = todayOff(), out = []; for(let o=t-1; o>=0; o--){ const slots = [0,1,2,3].filter(s => S.done[key(o,s)] === undefined); if(slots.length) out.push({o, slots}); } return out; }
 const USFM={'Genesis':'GEN','Exodus':'EXO','Leviticus':'LEV','Numbers':'NUM','Deuteronomy':'DEU','Joshua':'JOS','Judges':'JDG','Ruth':'RUT','1 Samuel':'1SA','2 Samuel':'2SA','1 Kings':'1KI','2 Kings':'2KI','1 Chronicles':'1CH','2 Chronicles':'2CH','Ezra':'EZR','Nehemiah':'NEH','Esther':'EST','Job':'JOB','Psalm':'PSA','Psalms':'PSA','Proverbs':'PRO','Ecclesiastes':'ECC','Song of Solomon':'SNG','Isaiah':'ISA','Jeremiah':'JER','Lamentations':'LAM','Ezekiel':'EZK','Daniel':'DAN','Hosea':'HOS','Joel':'JOL','Amos':'AMO','Obadiah':'OBA','Jonah':'JON','Micah':'MIC','Nahum':'NAM','Habakkuk':'HAB','Zephaniah':'ZEP','Haggai':'HAG','Zechariah':'ZEC','Malachi':'MAL','Matthew':'MAT','Mark':'MRK','Luke':'LUK','John':'JHN','Acts':'ACT','Romans':'ROM','1 Corinthians':'1CO','2 Corinthians':'2CO','Galatians':'GAL','Ephesians':'EPH','Philippians':'PHP','Colossians':'COL','1 Thessalonians':'1TH','2 Thessalonians':'2TH','1 Timothy':'1TI','2 Timothy':'2TI','Titus':'TIT','Philemon':'PHM','Hebrews':'HEB','James':'JAS','1 Peter':'1PE','2 Peter':'2PE','1 John':'1JN','2 John':'2JN','3 John':'3JN','Jude':'JUD','Revelation':'REV'};
 const YV_IDS = {ESV:59,KJV:1,NKJV:114,NASB:100,CSB:1713,NIV:111};
+const LW_VERSIONS = {NASB:'nasb',LSB:'lsb',ESV:'esv',NKJV:'nkjv',KJV:'kjv'};
 function link(ref){
   const m = ref.match(/^(.*?) (\d+)/), name = m[1], ch = m[2], v = S.version||'ESV', op = S.opener||'web';
   if(op==='logos') return 'https://ref.ly/'+name.replace(/ /g,'')+ch;
   if(op==='youversion'){ const id = YV_IDS[v]||YV_IDS.ESV; return 'https://www.bible.com/bible/'+id+'/'+USFM[name]+'.'+ch; }
+  if(op==='literalword'){ const lv = LW_VERSIONS[v]||'nasb'; return 'https://literalword.com/'+lv+'?q='+encodeURIComponent(ref.replace(/–/g,'-')); }
   return 'https://www.biblegateway.com/passage/?search='+encodeURIComponent(ref.replace(/\u2013/g,'-'))+'&version='+encodeURIComponent(v);
 }
 
@@ -222,10 +224,10 @@ function settingsPanel(){
   box.append(h('h3',{style:'margin:0 0 4px;font-size:19px;font-family:Georgia,serif'},'Settings'));
   if(!storeOK) box.append(h('p',{style:'color:var(--warn)'},'This browser is not saving your progress. Use the backup box below to keep a copy.'));
   box.append(h('label',{for:'opn'},'Open readings with'));
-  const osel = h('select',{id:'opn'}); [['web','BibleGateway website'],['youversion','YouVersion (Bible App)'],['logos','Logos']].forEach(v => { const o = h('option',{value:v[0]},v[1]); if((S.opener||'web')===v[0]) o.selected = true; osel.append(o); });
+  const osel = h('select',{id:'opn'}); [['web','BibleGateway website'],['youversion','YouVersion (Bible App)'],['logos','Logos'],['literalword','Literal Word']].forEach(v => { const o = h('option',{value:v[0]},v[1]); if((S.opener||'web')===v[0]) o.selected = true; osel.append(o); });
   osel.addEventListener('change',()=>{ S.opener = osel.value; save(); refreshOpenLinks(); flashSaved(); });
   box.append(osel);
-  box.append(h('p',{},'YouVersion and Logos links try to launch the app on your phone. For days with more than one chapter they open the first chapter. Logos opens your preferred Bible, so the version below does not apply to it.'));
+  box.append(h('p',{},'YouVersion and Logos links try to launch the app on your phone. For days with more than one chapter they open the first chapter. Logos opens your preferred Bible, so the version below does not apply to it. Literal Word opens the passage in the Literal Word web reader, using the version below if it is NASB, LSB, ESV, NKJV, or KJV (otherwise NASB).'));
   box.append(h('label',{for:'ver'},'Bible version for BibleGateway and YouVersion'));
   const sel = h('select',{id:'ver'}); VERSIONS.forEach(v => { const o = h('option',{value:v[0]},v[1]); if((S.version||'ESV')===v[0]) o.selected = true; sel.append(o); });
   sel.addEventListener('change',()=>{ S.version = sel.value; save(); refreshOpenLinks(); flashSaved(); });
