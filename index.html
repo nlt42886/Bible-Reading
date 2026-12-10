@@ -87,7 +87,7 @@ let S = null, storeOK = true, view = null, showSettings = false, confirmTimers =
 
 function load(){ try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && s.startDate && s.done) return s; }catch(e){} return null; }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); storeOK = true; }catch(e){ storeOK = false; } }
-function refreshOpenLinks(){ document.querySelectorAll('a.open[data-ref]').forEach(a => { a.href = link(a.getAttribute('data-ref')); }); }
+function refreshOpenLinks(){ document.querySelectorAll('a.open[data-ref]').forEach(a => { const u = link(a.getAttribute('data-ref')); a.href = u; if(u.indexOf('intent:')===0){ a.removeAttribute('target'); a.removeAttribute('rel'); } else { a.setAttribute('target','_blank'); a.setAttribute('rel','noopener'); } }); }
 let settingsSavedTimer = null;
 function flashSaved(){ const el = document.getElementById('savedmsg'); if(!el) return; el.textContent = storeOK ? 'Saved' : 'Could not save on this device'; el.style.visibility = 'visible'; clearTimeout(settingsSavedTimer); settingsSavedTimer = setTimeout(()=>{ el.style.visibility='hidden'; }, 2500); }
 function pad(n){ return String(n).padStart(2,'0'); }
@@ -107,11 +107,25 @@ function missed(){ const t = todayOff(), out = []; for(let o=t-1; o>=0; o--){ co
 const USFM={'Genesis':'GEN','Exodus':'EXO','Leviticus':'LEV','Numbers':'NUM','Deuteronomy':'DEU','Joshua':'JOS','Judges':'JDG','Ruth':'RUT','1 Samuel':'1SA','2 Samuel':'2SA','1 Kings':'1KI','2 Kings':'2KI','1 Chronicles':'1CH','2 Chronicles':'2CH','Ezra':'EZR','Nehemiah':'NEH','Esther':'EST','Job':'JOB','Psalm':'PSA','Psalms':'PSA','Proverbs':'PRO','Ecclesiastes':'ECC','Song of Solomon':'SNG','Isaiah':'ISA','Jeremiah':'JER','Lamentations':'LAM','Ezekiel':'EZK','Daniel':'DAN','Hosea':'HOS','Joel':'JOL','Amos':'AMO','Obadiah':'OBA','Jonah':'JON','Micah':'MIC','Nahum':'NAM','Habakkuk':'HAB','Zephaniah':'ZEP','Haggai':'HAG','Zechariah':'ZEC','Malachi':'MAL','Matthew':'MAT','Mark':'MRK','Luke':'LUK','John':'JHN','Acts':'ACT','Romans':'ROM','1 Corinthians':'1CO','2 Corinthians':'2CO','Galatians':'GAL','Ephesians':'EPH','Philippians':'PHP','Colossians':'COL','1 Thessalonians':'1TH','2 Thessalonians':'2TH','1 Timothy':'1TI','2 Timothy':'2TI','Titus':'TIT','Philemon':'PHM','Hebrews':'HEB','James':'JAS','1 Peter':'1PE','2 Peter':'2PE','1 John':'1JN','2 John':'2JN','3 John':'3JN','Jude':'JUD','Revelation':'REV'};
 const YV_IDS = {ESV:59,KJV:1,NKJV:114,NASB:100,CSB:1713,NIV:111};
 const LW_VERSIONS = {NASB:'nasb',LSB:'lsb',ESV:'esv',NKJV:'nkjv',KJV:'kjv'};
+const LW_BOOKS = {'Genesis':1,'Exodus':2,'Leviticus':3,'Numbers':4,'Deuteronomy':5,'Joshua':6,'Judges':7,'Ruth':8,'1 Samuel':9,'2 Samuel':10,'1 Kings':11,'2 Kings':12,'1 Chronicles':13,'2 Chronicles':14,'Ezra':15,'Nehemiah':16,'Esther':17,'Job':18,'Psalms':19,'Proverbs':20,'Ecclesiastes':21,'Song of Songs':22,'Isaiah':23,'Jeremiah':24,'Lamentations':25,'Ezekiel':26,'Daniel':27,'Hosea':28,'Joel':29,'Amos':30,'Obadiah':31,'Jonah':32,'Micah':33,'Nahum':34,'Habakkuk':35,'Zephaniah':36,'Haggai':37,'Zechariah':38,'Malachi':39,'Matthew':40,'Mark':41,'Luke':42,'John':43,'Acts':44,'Romans':45,'1 Corinthians':46,'2 Corinthians':47,'Galatians':48,'Ephesians':49,'Philippians':50,'Colossians':51,'1 Thessalonians':52,'2 Thessalonians':53,'1 Timothy':54,'2 Timothy':55,'Titus':56,'Philemon':57,'Hebrews':58,'James':59,'1 Peter':60,'2 Peter':61,'1 John':62,'2 John':63,'3 John':64,'Jude':65,'Revelation':66,'Psalm':19,'Song of Solomon':22};
+const LW_PACKAGE = 'com.literalword.mobile_app';
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
 function link(ref){
   const m = ref.match(/^(.*?) (\d+)/), name = m[1], ch = m[2], v = S.version||'ESV', op = S.opener||'web';
   if(op==='logos') return 'https://ref.ly/'+name.replace(/ /g,'')+ch;
   if(op==='youversion'){ const id = YV_IDS[v]||YV_IDS.ESV; return 'https://www.bible.com/bible/'+id+'/'+USFM[name]+'.'+ch; }
-  if(op==='literalword'){ const lv = LW_VERSIONS[v]||'nasb'; return 'https://literalword.com/'+lv+'?q='+encodeURIComponent(ref.replace(/–/g,'-')); }
+  if(op==='literalword'){
+    const lv = LW_VERSIONS[v]||'nasb';
+    const web = 'https://literalword.com/'+lv+'?q='+encodeURIComponent(ref.replace(/–/g,'-'));
+    const bn = LW_BOOKS[name];
+    if(IS_ANDROID && bn){
+      // Android intent: opens the Literal Word app at the first chapter of the reading;
+      // if the app is not installed, Chrome loads the web reader passage (full range).
+      const path = (LW_VERSIONS[v] ? lv+'/' : '')+bn+'/'+ch;
+      return 'intent://app.literalword.com/'+path+'#Intent;scheme=https;package='+LW_PACKAGE+';S.browser_fallback_url='+encodeURIComponent(web)+';end';
+    }
+    return web;
+  }
   return 'https://www.biblegateway.com/passage/?search='+encodeURIComponent(ref.replace(/\u2013/g,'-'))+'&version='+encodeURIComponent(v);
 }
 
@@ -135,7 +149,7 @@ function row(o, s, sub, newlyDone){
   const done = isRead(o,s), ref = PLAN[idx(o)][s];
   const r = h('div',{class:'row'+(done?' done':'')+(newlyDone?' arrive':'')});
   const c = h('button',{class:'chk',role:'checkbox','aria-checked':done?'true':'false','aria-label':(done?'Mark as not read: ':'Mark as read: ')+ref}, checkIcon());
-  r.append(c, h('div',{class:'body'},[h('div',{class:'ref'},ref), h('div',{class:'sub'},sub)]), h('a',{class:'open',href:link(ref),'data-ref':ref,target:'_blank',rel:'noopener','aria-label':'Open '+ref+' online'},'Open'));
+  r.append(c, h('div',{class:'body'},[h('div',{class:'ref'},ref), h('div',{class:'sub'},sub)]), h('a',Object.assign({class:'open',href:link(ref),'data-ref':ref,'aria-label':'Open '+ref+' online'}, link(ref).indexOf('intent:')===0 ? {} : {target:'_blank',rel:'noopener'}),'Open'));
   r.addEventListener('click', e => {
     if(e.target.closest('a')) return;
     r.classList.add('leaving');
@@ -227,7 +241,7 @@ function settingsPanel(){
   const osel = h('select',{id:'opn'}); [['web','BibleGateway website'],['youversion','YouVersion (Bible App)'],['logos','Logos'],['literalword','Literal Word']].forEach(v => { const o = h('option',{value:v[0]},v[1]); if((S.opener||'web')===v[0]) o.selected = true; osel.append(o); });
   osel.addEventListener('change',()=>{ S.opener = osel.value; save(); refreshOpenLinks(); flashSaved(); });
   box.append(osel);
-  box.append(h('p',{},'YouVersion and Logos links try to launch the app on your phone. For days with more than one chapter they open the first chapter. Logos opens your preferred Bible, so the version below does not apply to it. Literal Word opens the passage in the Literal Word web reader, using the version below if it is NASB, LSB, ESV, NKJV, or KJV (otherwise NASB).'));
+  box.append(h('p',{},'YouVersion and Logos links try to launch the app on your phone. For days with more than one chapter they open the first chapter. Logos opens your preferred Bible, so the version below does not apply to it. On Android, Literal Word links try to open the Literal Word app at the reading (the first chapter if it covers more than one); if the app is not installed, they open the passage in the Literal Word web reader. They use the version below if it is NASB, LSB, ESV, NKJV, or KJV (otherwise NASB on the website, or the app’s current translation).'));
   box.append(h('label',{for:'ver'},'Bible version for BibleGateway and YouVersion'));
   const sel = h('select',{id:'ver'}); VERSIONS.forEach(v => { const o = h('option',{value:v[0]},v[1]); if((S.version||'ESV')===v[0]) o.selected = true; sel.append(o); });
   sel.addEventListener('change',()=>{ S.version = sel.value; save(); refreshOpenLinks(); flashSaved(); });
