@@ -66,6 +66,13 @@ h2{font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute
 .btn.warn{color:var(--warn);border-color:var(--warn)}
 .banner{background:var(--card);border:1px dashed var(--acc);border-radius:12px;padding:10px 14px;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .banner button{border:0;background:var(--acc);color:var(--acc-ink);border-radius:9px;padding:8px 14px;min-height:40px}
+.modal-back{position:fixed;left:0;right:0;top:0;bottom:0;background:rgba(0,0,0,.6);z-index:50;display:flex;align-items:flex-end;justify-content:center;animation:fadein .18s ease}
+.modal-back .set{width:100%;max-width:640px;max-height:90vh;max-height:90dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;margin:0;border-radius:18px 18px 0 0;padding:16px 16px 22px;animation:sheetup .22s ease}
+.modal-back[hidden]{display:none}
+.sethead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}
+.xbtn{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:26px;line-height:1;padding:0}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+@keyframes sheetup{from{transform:translateY(40px);opacity:.6}to{transform:none;opacity:1}}
 .set label{display:block;font-size:15px;color:var(--mute);margin:12px 0 4px}
 .set select,.set textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
 .set textarea{min-height:110px;font:13px/1.35 ui-monospace,Menlo,monospace}
@@ -90,6 +97,11 @@ function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); storeOK = tr
 function refreshOpenLinks(){ document.querySelectorAll('a.open[data-ref]').forEach(a => { const u = link(a.getAttribute('data-ref')); a.href = u; if(u.indexOf('intent:')===0){ a.removeAttribute('target'); a.removeAttribute('rel'); } else { a.setAttribute('target','_blank'); a.setAttribute('rel','noopener'); } }); }
 let settingsSavedTimer = null;
 function flashSaved(){ const el = document.getElementById('savedmsg'); if(!el) return; el.textContent = storeOK ? 'Saved' : 'Could not save on this device'; el.style.visibility = 'visible'; clearTimeout(settingsSavedTimer); settingsSavedTimer = setTimeout(()=>{ el.style.visibility='hidden'; }, 2500); }
+function openSettings(){ const y = window.scrollY; showSettings = true; try{ history.pushState({settings:1}, ''); }catch(e){} render(); window.scrollTo(0,y); }
+function closeSettings(){ const y = window.scrollY; showSettings = false; render(); window.scrollTo(0,y); }
+function requestCloseSettings(){ if(!showSettings) return; if(history.state && history.state.settings){ history.back(); } else { closeSettings(); } }
+window.addEventListener('popstate', () => { if(showSettings) closeSettings(); });
+document.addEventListener('keydown', e => { if(e.key==='Escape') requestCloseSettings(); });
 function pad(n){ return String(n).padStart(2,'0'); }
 function todayStr(){ const d = new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
 function dnum(str){ const p = str.split('-').map(Number); return Math.floor(Date.UTC(p[0],p[1]-1,p[2])/86400000); }
@@ -181,7 +193,7 @@ function render(){
 
   app.append(h('div',{class:'top'},[
     h('div',{},[h('p',{class:'kicker'},'M’Cheyne reading plan'), h('h1',{}, isToday ? 'Today' : fmt(view,{weekday:'long'})), h('p',{class:'date'}, fmt(view,{weekday:'long',month:'long',day:'numeric'})+' · Day '+(idx(view)+1)+' of 365')]),
-    (()=>{ const g = h('button',{class:'gear','aria-expanded':showSettings?'true':'false'},'Settings'); g.addEventListener('click',()=>{ showSettings=!showSettings; render(); if(showSettings) document.getElementById('settings').scrollIntoView({behavior:'smooth'}); }); return g; })()
+    (()=>{ const g = h('button',{class:'gear','aria-expanded':showSettings?'true':'false'},'Settings'); g.addEventListener('click',()=>{ if(showSettings) requestCloseSettings(); else openSettings(); }); return g; })()
   ]));
 
   if(!isToday){
@@ -233,9 +245,16 @@ function render(){
 }
 
 function settingsPanel(){
-  const box = h('section',{class:'card set',id:'settings'});
-  if(!showSettings) { box.hidden = true; return box; }
-  box.append(h('h3',{style:'margin:0 0 4px;font-size:19px;font-family:Georgia,serif'},'Settings'));
+  document.body.style.overflow = showSettings ? 'hidden' : '';
+  const wrap = h('div',{class:'modal-back',id:'settings-back'});
+  if(!showSettings) { wrap.hidden = true; return wrap; }
+  wrap.addEventListener('click', e => { if(e.target===wrap) requestCloseSettings(); });
+  const box = h('section',{class:'card set',id:'settings',role:'dialog','aria-modal':'true','aria-label':'Settings'});
+  wrap.append(box);
+  const head = h('div',{class:'sethead'});
+  const xb = h('button',{class:'xbtn',type:'button','aria-label':'Close settings'},'×'); xb.addEventListener('click', requestCloseSettings);
+  head.append(h('h3',{style:'margin:0;font-size:19px;font-family:Georgia,serif'},'Settings'), xb);
+  box.append(head);
   if(!storeOK) box.append(h('p',{style:'color:var(--warn)'},'This browser is not saving your progress. Use the backup box below to keep a copy.'));
   box.append(h('label',{for:'opn'},'Open readings with'));
   const osel = h('select',{id:'opn'}); [['web','BibleGateway website'],['youversion','YouVersion (Bible App)'],['logos','Logos'],['literalword','Literal Word']].forEach(v => { const o = h('option',{value:v[0]},v[1]); if((S.opener||'web')===v[0]) o.selected = true; osel.append(o); });
@@ -248,7 +267,7 @@ function settingsPanel(){
   box.append(sel);
   const sb = h('div',{class:'btns'});
   const saveBtn = h('button',{class:'btn pri',id:'savesettings',type:'button'},'Save settings');
-  saveBtn.addEventListener('click',()=>{ S.opener = osel.value; S.version = sel.value; save(); refreshOpenLinks(); flashSaved(); });
+  saveBtn.addEventListener('click',()=>{ S.opener = osel.value; S.version = sel.value; save(); requestCloseSettings(); });
   const savedMsg = h('span',{id:'savedmsg',role:'status','aria-live':'polite',style:'align-self:center;color:var(--acc);font-weight:600;visibility:hidden'},'Saved');
   sb.append(saveBtn, savedMsg); box.append(sb);
 
@@ -265,7 +284,7 @@ function settingsPanel(){
   const rb = h('div',{class:'btns'});
   rb.append(confirmBtn('r1','Follow today’s calendar date','Tap again to restart',()=>begin(todayStr(), calIndex(todayStr())),'warn'), confirmBtn('r2','Start over at Day 1','Tap again to restart',()=>begin(todayStr(), 0),'warn'));
   box.append(rb);
-  return box;
+  return wrap;
 }
 
 S = load();
