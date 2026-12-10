@@ -117,9 +117,9 @@ function dateOf(o){ return new Date((dnum(S.startDate)+o)*86400000); }
 function fmt(o,opts){ return dateOf(o).toLocaleDateString('en-US', Object.assign({timeZone:'UTC'},opts)); }
 function key(o,s){ return o+':'+s; }
 function isRead(o,s){ return S.done[key(o,s)] === 1; }
-function dayComplete(o){ return [0,1,2,3].every(s => isRead(o,s)); }
+function dayComplete(o){ return [0,1,2,3].every(s => isRead(o,s)) && isProvRead(o); }
 function streak(){ let o = todayOff(); if(!dayComplete(o)) o--; let n = 0; while(o>=0 && dayComplete(o)){ n++; o--; } return n; }
-function totalRead(){ return Object.values(S.done).filter(v => v===1).length; }
+function totalRead(){ return Object.values(S.done).filter(v => v===1).length + Object.values(S.prov||{}).filter(v => v===1).length; }
 function missed(){ const t = todayOff(), out = []; for(let o=t-1; o>=0; o--){ const slots = [0,1,2,3].filter(s => S.done[key(o,s)] === undefined); if(slots.length) out.push({o, slots}); } return out; }
 const USFM={'Genesis':'GEN','Exodus':'EXO','Leviticus':'LEV','Numbers':'NUM','Deuteronomy':'DEU','Joshua':'JOS','Judges':'JDG','Ruth':'RUT','1 Samuel':'1SA','2 Samuel':'2SA','1 Kings':'1KI','2 Kings':'2KI','1 Chronicles':'1CH','2 Chronicles':'2CH','Ezra':'EZR','Nehemiah':'NEH','Esther':'EST','Job':'JOB','Psalm':'PSA','Psalms':'PSA','Proverbs':'PRO','Ecclesiastes':'ECC','Song of Solomon':'SNG','Isaiah':'ISA','Jeremiah':'JER','Lamentations':'LAM','Ezekiel':'EZK','Daniel':'DAN','Hosea':'HOS','Joel':'JOL','Amos':'AMO','Obadiah':'OBA','Jonah':'JON','Micah':'MIC','Nahum':'NAM','Habakkuk':'HAB','Zephaniah':'ZEP','Haggai':'HAG','Zechariah':'ZEC','Malachi':'MAL','Matthew':'MAT','Mark':'MRK','Luke':'LUK','John':'JHN','Acts':'ACT','Romans':'ROM','1 Corinthians':'1CO','2 Corinthians':'2CO','Galatians':'GAL','Ephesians':'EPH','Philippians':'PHP','Colossians':'COL','1 Thessalonians':'1TH','2 Thessalonians':'2TH','1 Timothy':'1TI','2 Timothy':'2TI','Titus':'TIT','Philemon':'PHM','Hebrews':'HEB','James':'JAS','1 Peter':'1PE','2 Peter':'2PE','1 John':'1JN','2 John':'2JN','3 John':'3JN','Jude':'JUD','Revelation':'REV'};
 const YV_IDS = {ESV:59,KJV:1,NKJV:114,NASB:100,CSB:1713,NIV:111};
@@ -162,27 +162,41 @@ function confirmBtn(id, label, sure, action, cls){
   return b;
 }
 
+function dateKey(o){ const d = dateOf(o); return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate()); }
+function provRef(o){ return 'Proverbs '+dateOf(o).getUTCDate(); }
+function provGet(o){ return (S.prov && S.prov[dateKey(o)]) || undefined; }
+function isProvRead(o){ return provGet(o) === 1; }
 function toggleRead(o, s, el){
   const done = isRead(o,s);
   if(el) el.classList.add('leaving');
   setTimeout(() => { if(done) delete S.done[key(o,s)]; else S.done[key(o,s)] = 1; save(); lastMarked = done ? null : key(o,s); render(); }, 170);
 }
+function toggleProv(o, el){
+  const done = isProvRead(o);
+  if(el) el.classList.add('leaving');
+  setTimeout(() => { if(!S.prov) S.prov = {}; if(done) delete S.prov[dateKey(o)]; else S.prov[dateKey(o)] = 1; save(); lastMarked = done ? null : 'prov:'+dateKey(o); render(); }, 170);
+}
+function provRow(o, sub, newlyDone){
+  return makeRow(provRef(o), sub, isProvRead(o), el => toggleProv(o, el), newlyDone);
+}
 function row(o, s, sub, newlyDone){
-  const done = isRead(o,s), ref = PLAN[idx(o)][s];
+  return makeRow(PLAN[idx(o)][s], sub, isRead(o,s), el => toggleRead(o, s, el), newlyDone);
+}
+function makeRow(ref, sub, done, toggle, newlyDone){
   const r = h('div',{class:'row'+(done?' done':'')+(newlyDone?' arrive':'')});
   const c = h('button',{class:'chk',type:'button',role:'checkbox','aria-checked':done?'true':'false','aria-label':(done?'Mark as not read: ':'Mark as read: ')+ref}, checkIcon());
   const acts = h('div',{class:'acts'});
   if(done){
     const u = h('button',{class:'undo',type:'button','aria-label':'Undo: mark as not read: '+ref},'↶ Undo');
-    u.addEventListener('click', e => { e.stopPropagation(); toggleRead(o,s,r); });
+    u.addEventListener('click', e => { e.stopPropagation(); toggle(r); });
     acts.append(u);
   } else {
     const mk = h('button',{class:'mk',type:'button','aria-label':'Mark read: '+ref},'Mark read');
-    mk.addEventListener('click', e => { e.stopPropagation(); toggleRead(o,s,r); });
+    mk.addEventListener('click', e => { e.stopPropagation(); toggle(r); });
     acts.append(mk, h('a',Object.assign({class:'open',href:link(ref),'data-ref':ref,'aria-label':'Open '+ref+' online'}, link(ref).indexOf('intent:')===0 ? {} : {target:'_blank',rel:'noopener'}),'Open'));
   }
   r.append(c, h('div',{class:'body'},[h('div',{class:'ref'},ref), h('div',{class:'sub'},sub)]), acts);
-  c.addEventListener('click', e => { e.stopPropagation(); toggleRead(o,s,r); });
+  c.addEventListener('click', e => { e.stopPropagation(); toggle(r); });
   return r;
 }
 let lastMarked = null;
@@ -197,7 +211,7 @@ function renderSetup(app){
   b.addEventListener('click', () => begin(t, 0));
   app.append(a,b);
 }
-function begin(date, day){ S = {startDate:date, startDay:day, done:{}, version:(S&&S.version)||'ESV', opener:(S&&S.opener)||'web'}; view = null; showSettings = false; save(); render(); }
+function begin(date, day){ S = {startDate:date, startDay:day, done:{}, version:(S&&S.version)||'ESV', opener:(S&&S.opener)||'web', prov:(S&&S.prov)||{}}; view = null; showSettings = false; save(); render(); }
 
 function render(){
   const app = document.getElementById('app'); app.textContent = '';
@@ -217,11 +231,11 @@ function render(){
     app.append(bn);
   }
 
-  const doneCount = [0,1,2,3].filter(s => isRead(view,s)).length;
+  const doneCount = [0,1,2,3].filter(s => isRead(view,s)).length + (isProvRead(view) ? 1 : 0);
   const st = streak(), tot = totalRead();
   app.append(h('div',{class:'card'},[
-    h('div',{class:'prog-top'},[h('span',{class:'big'}, doneCount+' of 4 read'), h('span',{class:'stats'}, (st>0 ? 'Streak: '+st+(st===1?' day':' days')+' · ' : '')+tot+(tot===1?' reading':' readings')+' total')]),
-    h('div',{class:'bar'},h('i',{style:'width:'+(doneCount*25)+'%'}))
+    h('div',{class:'prog-top'},[h('span',{class:'big'}, doneCount+' of 5 read'), h('span',{class:'stats'}, (st>0 ? 'Streak: '+st+(st===1?' day':' days')+' · ' : '')+tot+(tot===1?' reading':' readings')+' total')]),
+    h('div',{class:'bar'},h('i',{style:'width:'+(doneCount*20)+'%'}))
   ]));
 
   if(isToday){
@@ -242,13 +256,16 @@ function render(){
   }
 
   const todo = [0,1,2,3].filter(s => !isRead(view,s)), done = [0,1,2,3].filter(s => isRead(view,s));
-  if(todo.length) app.append(h('h2',{}, isToday ? 'To read today' : 'To read'));
-  if(todo.length){ const l = h('div',{class:'list'}); todo.forEach(s => l.append(row(view,s,SLOT_LABEL[s],false))); app.append(l); }
-  else { app.append(h('div',{class:'card cheer'},[h('span',{class:'big'}, isToday ? 'All done for today' : 'All four read'), h('span',{class:'stats'}, 'Well done.')])); }
+  const provDone = isProvRead(view);
+  if(todo.length || !provDone) app.append(h('h2',{}, isToday ? 'To read today' : 'To read'));
+  if(todo.length || !provDone){ const l = h('div',{class:'list'}); todo.forEach(s => l.append(row(view,s,SLOT_LABEL[s],false))); if(!provDone) l.append(provRow(view,'Proverb of the day',false)); app.append(l); }
+  else { app.append(h('div',{class:'card cheer'},[h('span',{class:'big'}, isToday ? 'All done for today' : 'All five read'), h('span',{class:'stats'}, 'Well done.')])); }
 
-  if(done.length){
+  if(done.length || provDone){
     app.append(h('h2',{},'Read'));
-    const l = h('div',{class:'list'}); done.forEach(s => l.append(row(view,s,SLOT_LABEL[s]+' · marked read', lastMarked===key(view,s)))); app.append(l);
+    const l = h('div',{class:'list'}); done.forEach(s => l.append(row(view,s,SLOT_LABEL[s]+' · marked read', lastMarked===key(view,s))));
+    if(provDone) l.append(provRow(view,'Proverb of the day · marked read', lastMarked==='prov:'+dateKey(view)));
+    app.append(l);
   }
   lastMarked = null;
 
