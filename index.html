@@ -37,7 +37,7 @@ h1{font-size:28px;line-height:1.15;margin:0}
 .bar i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width .3s}
 h2{font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:20px 2px 8px;font-family:system-ui,sans-serif}
 .list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.row{display:flex;align-items:center;gap:14px;padding:14px 14px;border-top:1px solid var(--line);cursor:pointer;transition:opacity .18s,transform .18s;-webkit-tap-highlight-color:transparent}
+.row{display:flex;align-items:center;gap:10px;padding:12px 12px;border-top:1px solid var(--line);cursor:pointer;transition:opacity .18s,transform .18s;-webkit-tap-highlight-color:transparent}
 .row:first-child{border-top:0}
 .row.leaving{opacity:0;transform:translateX(18px)}
 .row.arrive{animation:arrive .3s ease}
@@ -49,6 +49,11 @@ h2{font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute
 .ref{font-size:21px;line-height:1.25}
 .sub{font-size:14px;color:var(--mute);margin-top:1px}
 .row.done .ref{color:var(--done);text-decoration:line-through;text-decoration-thickness:1px}
+.acts{display:flex;gap:6px;flex:none}
+.mk{flex:none;font-size:15px;color:var(--acc-ink);background:var(--acc);border:1px solid var(--acc);border-radius:9px;padding:9px 12px;min-height:44px;font-weight:600;white-space:nowrap}
+@media (max-width:380px){.row{flex-wrap:wrap}.acts{flex:1 0 100%;justify-content:flex-end;padding-left:44px}}
+.undo{flex:none;font-size:15px;color:var(--warn);background:transparent;border:1px solid var(--warn);border-radius:9px;padding:9px 12px;min-height:44px;font-weight:600;white-space:nowrap}
+.row.done{opacity:.72}
 .open{flex:none;font-size:15px;color:var(--acc);text-decoration:none;border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-height:44px;display:grid;place-items:center}
 .catch{background:var(--warn-bg);border-color:transparent}
 .catch h3{margin:0 0 2px;font-size:17px;color:var(--warn)}
@@ -157,16 +162,27 @@ function confirmBtn(id, label, sure, action, cls){
   return b;
 }
 
+function toggleRead(o, s, el){
+  const done = isRead(o,s);
+  if(el) el.classList.add('leaving');
+  setTimeout(() => { if(done) delete S.done[key(o,s)]; else S.done[key(o,s)] = 1; save(); lastMarked = done ? null : key(o,s); render(); }, 170);
+}
 function row(o, s, sub, newlyDone){
   const done = isRead(o,s), ref = PLAN[idx(o)][s];
   const r = h('div',{class:'row'+(done?' done':'')+(newlyDone?' arrive':'')});
-  const c = h('button',{class:'chk',role:'checkbox','aria-checked':done?'true':'false','aria-label':(done?'Mark as not read: ':'Mark as read: ')+ref}, checkIcon());
-  r.append(c, h('div',{class:'body'},[h('div',{class:'ref'},ref), h('div',{class:'sub'},sub)]), h('a',Object.assign({class:'open',href:link(ref),'data-ref':ref,'aria-label':'Open '+ref+' online'}, link(ref).indexOf('intent:')===0 ? {} : {target:'_blank',rel:'noopener'}),'Open'));
-  r.addEventListener('click', e => {
-    if(e.target.closest('a')) return;
-    r.classList.add('leaving');
-    setTimeout(() => { if(done) delete S.done[key(o,s)]; else S.done[key(o,s)] = 1; save(); lastMarked = done ? null : key(o,s); render(); }, 170);
-  });
+  const c = h('button',{class:'chk',type:'button',role:'checkbox','aria-checked':done?'true':'false','aria-label':(done?'Mark as not read: ':'Mark as read: ')+ref}, checkIcon());
+  const acts = h('div',{class:'acts'});
+  if(done){
+    const u = h('button',{class:'undo',type:'button','aria-label':'Undo: mark as not read: '+ref},'↶ Undo');
+    u.addEventListener('click', e => { e.stopPropagation(); toggleRead(o,s,r); });
+    acts.append(u);
+  } else {
+    const mk = h('button',{class:'mk',type:'button','aria-label':'Mark read: '+ref},'Mark read');
+    mk.addEventListener('click', e => { e.stopPropagation(); toggleRead(o,s,r); });
+    acts.append(mk, h('a',Object.assign({class:'open',href:link(ref),'data-ref':ref,'aria-label':'Open '+ref+' online'}, link(ref).indexOf('intent:')===0 ? {} : {target:'_blank',rel:'noopener'}),'Open'));
+  }
+  r.append(c, h('div',{class:'body'},[h('div',{class:'ref'},ref), h('div',{class:'sub'},sub)]), acts);
+  c.addEventListener('click', e => { e.stopPropagation(); toggleRead(o,s,r); });
   return r;
 }
 let lastMarked = null;
@@ -226,13 +242,13 @@ function render(){
   }
 
   const todo = [0,1,2,3].filter(s => !isRead(view,s)), done = [0,1,2,3].filter(s => isRead(view,s));
-  app.append(h('h2',{}, isToday ? 'To read today' : 'To read'));
+  if(todo.length) app.append(h('h2',{}, isToday ? 'To read today' : 'To read'));
   if(todo.length){ const l = h('div',{class:'list'}); todo.forEach(s => l.append(row(view,s,SLOT_LABEL[s],false))); app.append(l); }
   else { app.append(h('div',{class:'card cheer'},[h('span',{class:'big'}, isToday ? 'All done for today' : 'All four read'), h('span',{class:'stats'}, 'Well done.')])); }
 
   if(done.length){
     app.append(h('h2',{},'Read'));
-    const l = h('div',{class:'list'}); done.forEach(s => l.append(row(view,s,SLOT_LABEL[s]+' · tap to undo', lastMarked===key(view,s)))); app.append(l);
+    const l = h('div',{class:'list'}); done.forEach(s => l.append(row(view,s,SLOT_LABEL[s]+' · marked read', lastMarked===key(view,s)))); app.append(l);
   }
   lastMarked = null;
 
